@@ -4,12 +4,16 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.database import get_session
+from app.handlers.schemas.advisor import AdvisorRead, AdvisorStatusFilter
 from app.handlers.schemas.firm import FirmCreate, FirmRead, FirmStatusFilter, FirmUpdate
 from app.handlers.schemas.pagination import Page, PaginationParams
+from app.handlers.schemas.practice import PracticeRead, PracticeStatusFilter
 from app.models.address import Address
-from app.models.enums import FirmStatus
+from app.models.enums import AdvisorStatus, FirmStatus, PracticeStatus
 from app.models.firm import Firm
+from app.services.advisor import AdvisorService
 from app.services.firm import FirmService
+from app.services.practice import PracticeService
 
 router = APIRouter(prefix="/firms", tags=["firms"])
 
@@ -75,5 +79,63 @@ async def update_firm(
 ) -> FirmRead:
     updated = await service.update(firm_id, data.model_dump())
     return FirmRead.model_validate(updated)
+
+
+# ---------------------------------------------------------------------------
+# Relationship traversal — collection routes (read-only, filtered listings)
+# Canonical item routes remain at /practices/{id} and /advisors/{id}.
+# An unknown firm_id returns an empty page, not a 404 (filtered listing).
+# ---------------------------------------------------------------------------
+
+@router.get("/{firm_id}/practices", response_model=Page[PracticeRead])
+async def list_firm_practices(
+    firm_id: uuid.UUID,
+    pagination: PaginationParams = Depends(),
+    status_filter: PracticeStatusFilter = Query(
+        default=PracticeStatusFilter.ACTIVE,
+        alias="status",
+        description="Filter by operational status. Defaults to Active.",
+    ),
+    session: AsyncSession = Depends(get_session),
+) -> Page[PracticeRead]:
+    domain_status = PracticeStatus(status_filter.value)
+    practices, total = await PracticeService(session).list(
+        limit=pagination.limit,
+        offset=pagination.offset,
+        status=domain_status,
+        firm_id=firm_id,
+    )
+    return Page(
+        items=[PracticeRead.model_validate(p) for p in practices],
+        total=total,
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
+
+
+@router.get("/{firm_id}/advisors", response_model=Page[AdvisorRead])
+async def list_firm_advisors(
+    firm_id: uuid.UUID,
+    pagination: PaginationParams = Depends(),
+    status_filter: AdvisorStatusFilter = Query(
+        default=AdvisorStatusFilter.ACTIVE,
+        alias="status",
+        description="Filter by operational status. Defaults to Active.",
+    ),
+    session: AsyncSession = Depends(get_session),
+) -> Page[AdvisorRead]:
+    domain_status = AdvisorStatus(status_filter.value)
+    advisors, total = await AdvisorService(session).list(
+        limit=pagination.limit,
+        offset=pagination.offset,
+        status=domain_status,
+        firm_id=firm_id,
+    )
+    return Page(
+        items=[AdvisorRead.model_validate(a) for a in advisors],
+        total=total,
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
 
 

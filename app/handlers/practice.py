@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.database import get_session
+from app.handlers.schemas.advisor import AdvisorRead, AdvisorStatusFilter
 from app.handlers.schemas.pagination import Page, PaginationParams
 from app.handlers.schemas.practice import (
     PracticeCreate,
@@ -12,8 +13,9 @@ from app.handlers.schemas.practice import (
     PracticeStatusFilter,
     PracticeUpdate,
 )
-from app.models.enums import PracticeStatus
+from app.models.enums import AdvisorStatus, PracticeStatus
 from app.models.practice import Practice
+from app.services.advisor import AdvisorService
 from app.services.practice import PracticeService
 
 router = APIRouter(prefix="/practices", tags=["practices"])
@@ -84,3 +86,35 @@ async def update_practice(
 ) -> PracticeRead:
     updated = await service.update(practice_id, data.model_dump())
     return PracticeRead.model_validate(updated)
+
+
+# ---------------------------------------------------------------------------
+# Relationship traversal — collection route (read-only, filtered listing)
+# Canonical item route remains at /advisors/{id}.
+# An unknown practice_id returns an empty page, not a 404 (filtered listing).
+# ---------------------------------------------------------------------------
+
+@router.get("/{practice_id}/advisors", response_model=Page[AdvisorRead])
+async def list_practice_advisors(
+    practice_id: uuid.UUID,
+    pagination: PaginationParams = Depends(),
+    status_filter: AdvisorStatusFilter = Query(
+        default=AdvisorStatusFilter.ACTIVE,
+        alias="status",
+        description="Filter by operational status. Defaults to Active.",
+    ),
+    session: AsyncSession = Depends(get_session),
+) -> Page[AdvisorRead]:
+    domain_status = AdvisorStatus(status_filter.value)
+    advisors, total = await AdvisorService(session).list(
+        limit=pagination.limit,
+        offset=pagination.offset,
+        status=domain_status,
+        practice_id=practice_id,
+    )
+    return Page(
+        items=[AdvisorRead.model_validate(a) for a in advisors],
+        total=total,
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
