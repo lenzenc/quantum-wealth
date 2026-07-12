@@ -62,11 +62,6 @@ class FirmService:
         # Re-fetch to get a freshly selectin-loaded address.
         return await self._get_or_raise(firm_id)
 
-    async def delete(self, firm_id: uuid.UUID) -> None:
-        firm = await self._get_or_raise(firm_id)
-        await self.session.delete(firm)
-        await self.session.commit()
-
     async def _get_or_raise(self, firm_id: uuid.UUID) -> Firm:
         """Internal fetch by id only — no status filter.
 

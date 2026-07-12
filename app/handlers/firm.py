@@ -77,9 +77,3 @@ async def update_firm(
     return FirmRead.model_validate(updated)
 
 
-@router.delete("/{firm_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_firm(
-    firm_id: uuid.UUID,
-    service: FirmService = Depends(_service),
-) -> None:
-    await service.delete(firm_id)
