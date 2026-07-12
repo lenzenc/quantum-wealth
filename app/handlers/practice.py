@@ -13,6 +13,7 @@ from app.handlers.schemas.practice import (
     PracticeStatusFilter,
     PracticeUpdate,
 )
+from app.models.address import Address
 from app.models.enums import AdvisorStatus, PracticeStatus
 from app.models.practice import Practice
 from app.services.advisor import AdvisorService
@@ -30,7 +31,8 @@ async def create_practice(
     data: PracticeCreate,
     service: PracticeService = Depends(_service),
 ) -> PracticeRead:
-    practice = Practice(**data.model_dump())
+    office_address = Address(**data.office_address.model_dump()) if data.office_address else None
+    practice = Practice(**data.model_dump(exclude={"office_address"}), office_address=office_address)
     created = await service.create(practice)
     return PracticeRead.model_validate(created)
 

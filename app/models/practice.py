@@ -1,12 +1,15 @@
 import uuid
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import Column, ForeignKey, String
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
-from sqlmodel import Field
+from sqlmodel import Field, Relationship
 
 from app.models.base import TimestampMixin, enum_check
 from app.models.enums import PracticeStatus
+
+if TYPE_CHECKING:
+    from app.models.address import Address
 
 
 class Practice(TimestampMixin, table=True):
@@ -26,7 +29,6 @@ class Practice(TimestampMixin, table=True):
     )
     name: str = Field(sa_column=Column(String(255), nullable=False))
     description: Optional[str] = Field(default=None, sa_column=Column(String(1000)))
-    office_location: Optional[str] = Field(default=None, sa_column=Column(String(255)))
     email: Optional[str] = Field(default=None, sa_column=Column(String(255)))
     phone: Optional[str] = Field(default=None, sa_column=Column(String(50)))
     status: PracticeStatus = Field(
@@ -36,4 +38,13 @@ class Practice(TimestampMixin, table=True):
             nullable=False,
             server_default=PracticeStatus.ACTIVE.value,
         ),
+    )
+    office_address_id: Optional[uuid.UUID] = Field(
+        default=None,
+        foreign_key="address.id",
+        nullable=True,
+        unique=True,
+    )
+    office_address: Optional["Address"] = Relationship(
+        sa_relationship_kwargs={"lazy": "selectin"},
     )

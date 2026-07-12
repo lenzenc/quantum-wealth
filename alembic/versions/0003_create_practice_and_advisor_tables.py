@@ -24,7 +24,7 @@ def upgrade() -> None:
         sa.Column("firm_id", sa.UUID(), nullable=False),
         sa.Column("name", sa.String(255), nullable=False),
         sa.Column("description", sa.String(1000), nullable=True),
-        sa.Column("office_location", sa.String(255), nullable=True),
+        sa.Column("office_address_id", sa.UUID(), nullable=True),
         sa.Column("email", sa.String(255), nullable=True),
         sa.Column("phone", sa.String(50), nullable=True),
         sa.Column(
@@ -56,6 +56,12 @@ def upgrade() -> None:
             name="fk_practice_firm_id",
             ondelete="CASCADE",
         ),
+        sa.ForeignKeyConstraint(
+            ["office_address_id"],
+            ["address.id"],
+            name="fk_practice_office_address_id",
+        ),
+        sa.UniqueConstraint("office_address_id", name="uq_practice_office_address_id"),
     )
 
     op.create_table(

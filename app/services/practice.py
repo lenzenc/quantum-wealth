@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.exceptions import NotFoundError
+from app.models.address import Address
 from app.models.enums import PracticeStatus
 from app.models.firm import Firm
 from app.models.practice import Practice
@@ -62,8 +63,27 @@ class PracticeService:
         if "firm_id" in changes:
             await self._require_firm(changes["firm_id"])
 
+        # Split the nested optional address dict out before the flat setattr loop.
+        has_address_change = "office_address" in changes
+        new_address_data: Optional[dict[str, Any]] = changes.pop("office_address", None)
+
         for field, value in changes.items():
             setattr(practice, field, value)
+
+        if has_address_change:
+            existing = practice.office_address
+            if new_address_data is None:
+                # Clear + delete the orphaned address row.
+                if existing is not None:
+                    practice.office_address = None
+                    await self.session.delete(existing)
+            elif existing is not None:
+                # Update the existing address row in place.
+                for field, value in new_address_data.items():
+                    setattr(existing, field, value)
+            else:
+                # Create a new address row and attach it.
+                practice.office_address = Address(**new_address_data)
 
         self.session.add(practice)
         await self.session.commit()
