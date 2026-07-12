@@ -6,6 +6,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.core.database import get_session
 from app.handlers.schemas.firm import FirmCreate, FirmRead, FirmUpdate
 from app.handlers.schemas.pagination import Page, PaginationParams
+from app.models.address import Address
 from app.models.firm import Firm
 from app.services.firm import FirmService
 
@@ -21,7 +22,8 @@ async def create_firm(
     data: FirmCreate,
     service: FirmService = Depends(_service),
 ) -> FirmRead:
-    firm = Firm(**data.model_dump())
+    address = Address(**data.address.model_dump())
+    firm = Firm(**data.model_dump(exclude={"address"}), address=address)
     created = await service.create(firm)
     return FirmRead.model_validate(created)
 

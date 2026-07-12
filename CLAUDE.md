@@ -42,15 +42,17 @@ app/
 │   ├── config.py        # Settings from env (DATABASE_URL, API_PREFIX)
 │   └── database.py      # async engine, get_session() FastAPI dependency
 ├── models/
-│   ├── base.py          # TimestampMixin (created_at / updated_at via onupdate)
+│   ├── base.py          # TimestampMixin + enum_check() helper
 │   ├── enums.py         # str enums; stored by value, not ordinal
-│   └── firm.py          # Firm SQLModel table model
+│   ├── address.py       # Address SQLModel table model (embedded in Firm)
+│   └── firm.py          # Firm SQLModel table model; FK + selectin rel to Address
 ├── services/
 │   └── firm.py          # FirmService: CRUD + count query
 └── handlers/
     ├── __init__.py      # aggregates all domain routers into api_router
     ├── firm.py          # /firms endpoints
     └── schemas/
+        ├── address.py   # AddressCreate / AddressRead DTOs
         ├── firm.py      # FirmCreate / FirmUpdate / FirmRead DTOs
         └── pagination.py  # PaginationParams dependency + Page[T] envelope
 ```
@@ -59,8 +61,8 @@ app/
 
 #### Adding a new domain
 
-1. **Model** — `app/models/<domain>.py`: subclass `TimestampMixin` with `table=True`. Add `__table_args__` with `_enum_check()` for every enum column. Import the model in `app/models/__init__.py` so `SQLModel.metadata` is populated before Alembic runs.
-2. **Enums** — add to `app/models/enums.py` as `str, Enum` subclasses. Values are English strings (not ordinals). The DB column must be `VARCHAR` + a `CheckConstraint` via `_enum_check(col, enum_cls)` — never use native Postgres `ENUM` types.
+1. **Model** — `app/models/<domain>.py`: subclass `TimestampMixin` with `table=True`. Add `__table_args__` with `enum_check(table, col, enum_cls)` for every enum column. Import the model in `app/models/__init__.py` so `SQLModel.metadata` is populated before Alembic runs.
+2. **Enums** — add to `app/models/enums.py` as `str, Enum` subclasses. Values are English strings (not ordinals). The DB column must be `VARCHAR` + a `CheckConstraint` via `enum_check(table, col, enum_cls)` from `app/models/base.py` — never use native Postgres `ENUM` types.
 3. **Schemas** — `app/handlers/schemas/<domain>.py`: define `<Domain>Base` (shared writable fields + `Field` constraints), `<Domain>Create(Base)`, `<Domain>Update(Base)` (same shape as Create — full representation for PUT), and `<Domain>Read` (adds `id`, `status` if applicable, `created_at`, `updated_at`). Use plain Pydantic `BaseModel`, not SQLModel, for DTOs.
 4. **Service** — `app/services/<domain>.py`: `<Domain>Service(session: AsyncSession)`. All methods are `async` and work exclusively with domain models and primitives — **no imports from `handlers/`**. Signatures: `create(model) -> Model`, `get(id) -> Model`, `list(limit, offset) -> tuple[list[Model], int]`, `update(id, changes: dict[str, Any]) -> Model`, `delete(id) -> None`. List runs two queries — `select(func.count())` for the total, then `select(...).offset().limit()` for the page. Raise `HTTPException(404)` for missing records. Never commit or refresh outside the service.
 5. **Handler** — `app/handlers/<domain>.py`: `APIRouter(prefix="/<domains>", tags=["<domains>"])`. Inject the session via `Depends(get_session)` and construct the service in a private `_service()` dependency. **Handlers own all DTO ↔ domain-model conversion**: build the domain model from `<Domain>Create` before calling `service.create`; call `data.model_dump()` (full dump, no `exclude_unset`) and pass the dict to `service.update`; wrap every domain model returned by the service in `<Domain>Read.model_validate(...)` before returning. No query logic in handlers. Standard status codes: `POST` → 201, `DELETE` → 204, others → 200. **Default to PUT for updates (full replacement)** — only add PATCH/partial-update when explicitly requested.
@@ -72,6 +74,17 @@ app/
 - **Format/type validation** (email format, length limits, non-negative AUM) — Pydantic `Field` constraints and `EmailStr` on the schema DTOs in `handlers/schemas/`. All writable schemas set `str_strip_whitespace=True` via `ConfigDict`.
 - **Business rules** requiring DB state (e.g. cross-field or cross-record checks) — raise `HTTPException` in the service layer.
 - **DB check constraints** are the last-resort safety net (e.g. `ck_firm_firm_type`, `ck_firm_status`), not a substitute for schema validation.
+
+#### Embedded value objects
+
+Some domains own a child record that has no endpoints of its own (e.g. `Address` owned by `Firm`). Conventions:
+
+- The child model lives in its own `app/models/<child>.py` and is imported *before* the parent in `app/models/__init__.py` (FK ordering).
+- The parent uses `Relationship(sa_relationship_kwargs={"lazy": "selectin"})` so the child loads automatically on every query — avoids lazy-load errors in async sessions.
+- The child's DTO (`<Child>Create`, `<Child>Read`) lives in `app/handlers/schemas/<child>.py`. `<Domain>Create` and `<Domain>Update` embed `<Child>Create`; `<Domain>Read` embeds `<Child>Read`.
+- The handler builds the child domain model from `data.<child>.model_dump()` and passes it to the parent constructor (`Firm(..., address=address)`).
+- The service `update()` pops the nested dict (`changes.pop("<child>")`) and `setattr`s each field onto the already-loaded child instance.
+- The service `create()` re-fetches the parent after commit (via `_get_or_404`) so the selectin-loaded child is present on the returned instance.
 
 #### Other invariants
 

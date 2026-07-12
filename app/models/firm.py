@@ -1,25 +1,22 @@
 import uuid
 from decimal import Decimal
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import CheckConstraint, Column, Numeric, String
-from sqlmodel import Field
+from sqlalchemy import Column, Numeric, String
+from sqlmodel import Field, Relationship
 
-from app.models.base import TimestampMixin
+from app.models.base import TimestampMixin, enum_check
 from app.models.enums import FirmStatus, FirmType
 
-
-def _enum_check(col: str, enum_cls) -> CheckConstraint:
-    """Build a named CHECK constraint whose members mirror an enum's values."""
-    vals = ", ".join(f"'{e.value}'" for e in enum_cls)
-    return CheckConstraint(f"{col} IN ({vals})", name=f"ck_firm_{col}")
+if TYPE_CHECKING:
+    from app.models.address import Address
 
 
 class Firm(TimestampMixin, table=True):
     __tablename__ = "firm"
     __table_args__ = (
-        _enum_check("firm_type", FirmType),
-        _enum_check("status", FirmStatus),
+        enum_check("firm", "firm_type", FirmType),
+        enum_check("firm", "status", FirmStatus),
     )
 
     id: uuid.UUID = Field(
@@ -43,4 +40,12 @@ class Firm(TimestampMixin, table=True):
     status: FirmStatus = Field(
         default=FirmStatus.ACTIVE,
         sa_column=Column(String(20), nullable=False, server_default=FirmStatus.ACTIVE.value),
+    )
+    address_id: uuid.UUID = Field(
+        foreign_key="address.id",
+        nullable=False,
+        unique=True,
+    )
+    address: "Address" = Relationship(
+        sa_relationship_kwargs={"lazy": "selectin"},
     )

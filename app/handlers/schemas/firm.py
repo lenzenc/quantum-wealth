@@ -5,6 +5,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app.handlers.schemas.address import AddressCreate, AddressRead
 from app.models.enums import FirmStatus, FirmType
 
 
@@ -23,15 +24,18 @@ class FirmBase(BaseModel):
 
 class FirmCreate(FirmBase):
     status: FirmStatus = FirmStatus.ACTIVE
+    address: AddressCreate
 
 
 class FirmUpdate(FirmBase):
     status: FirmStatus = FirmStatus.ACTIVE
+    address: AddressCreate
 
 
 class FirmRead(FirmBase):
     id: uuid.UUID
     status: FirmStatus
+    address: AddressRead
     created_at: datetime
     updated_at: Optional[datetime] = None
 

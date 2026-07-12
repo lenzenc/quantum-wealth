@@ -15,8 +15,8 @@ class FirmService:
     async def create(self, firm: Firm) -> Firm:
         self.session.add(firm)
         await self.session.commit()
-        await self.session.refresh(firm)
-        return firm
+        # Re-fetch so the selectin-loaded address is present on the returned instance.
+        return await self._get_or_404(firm.id)
 
     async def get(self, firm_id: uuid.UUID) -> Firm:
         return await self._get_or_404(firm_id)
@@ -32,12 +32,20 @@ class FirmService:
 
     async def update(self, firm_id: uuid.UUID, changes: dict[str, Any]) -> Firm:
         firm = await self._get_or_404(firm_id)
+
+        # Split the nested address dict from the flat firm columns.
+        address_changes: dict[str, Any] = changes.pop("address", {})
+
         for field, value in changes.items():
             setattr(firm, field, value)
+
+        for field, value in address_changes.items():
+            setattr(firm.address, field, value)
+
         self.session.add(firm)
         await self.session.commit()
-        await self.session.refresh(firm)
-        return firm
+        # Re-fetch to get a freshly selectin-loaded address.
+        return await self._get_or_404(firm_id)
 
     async def delete(self, firm_id: uuid.UUID) -> None:
         firm = await self._get_or_404(firm_id)
