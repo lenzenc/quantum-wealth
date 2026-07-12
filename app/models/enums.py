@@ -17,6 +17,18 @@ class FirmStatus(str, Enum):
     ARCHIVED = "Archived"
 
 
+class PracticeStatus(str, Enum):
+    ACTIVE = "Active"
+    INACTIVE = "Inactive"
+    ARCHIVED = "Archived"
+
+
+class AdvisorStatus(str, Enum):
+    ACTIVE = "Active"
+    INACTIVE = "Inactive"
+    ARCHIVED = "Archived"
+
+
 class USState(str, Enum):
     AL = "AL"
     AK = "AK"
