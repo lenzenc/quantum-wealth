@@ -3,36 +3,30 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.models.enums import FirmStatus, FirmType
 
 
 class FirmBase(BaseModel):
-    name: str
-    legal_name: Optional[str] = None
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=255)
+    legal_name: Optional[str] = Field(default=None, max_length=255)
     firm_type: Optional[FirmType] = None
-    crd_number: Optional[str] = None
-    email: Optional[str] = None
-    phone: Optional[str] = None
-    website: Optional[str] = None
-    aum: Optional[Decimal] = None
+    crd_number: Optional[str] = Field(default=None, max_length=50)
+    email: Optional[EmailStr] = None
+    phone: Optional[str] = Field(default=None, max_length=50)
+    website: Optional[str] = Field(default=None, max_length=255)
+    aum: Optional[Decimal] = Field(default=None, ge=0, max_digits=19, decimal_places=4)
 
 
 class FirmCreate(FirmBase):
     status: FirmStatus = FirmStatus.ACTIVE
 
 
-class FirmUpdate(BaseModel):
-    name: Optional[str] = None
-    legal_name: Optional[str] = None
-    firm_type: Optional[FirmType] = None
-    crd_number: Optional[str] = None
-    email: Optional[str] = None
-    phone: Optional[str] = None
-    website: Optional[str] = None
-    aum: Optional[Decimal] = None
-    status: Optional[FirmStatus] = None
+class FirmUpdate(FirmBase):
+    status: FirmStatus = FirmStatus.ACTIVE
 
 
 class FirmRead(FirmBase):
@@ -41,4 +35,4 @@ class FirmRead(FirmBase):
     created_at: datetime
     updated_at: Optional[datetime] = None
 
-    model_config = {"from_attributes": True}
+    model_config = ConfigDict(from_attributes=True, str_strip_whitespace=True)

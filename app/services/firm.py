@@ -1,52 +1,43 @@
 import uuid
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.firm import Firm
-from app.handlers.schemas.firm import FirmCreate, FirmRead, FirmUpdate
 
 
 class FirmService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def create(self, data: FirmCreate) -> FirmRead:
-        firm = Firm(**data.model_dump())
+    async def create(self, firm: Firm) -> Firm:
         self.session.add(firm)
         await self.session.commit()
         await self.session.refresh(firm)
-        return FirmRead.model_validate(firm)
+        return firm
 
-    async def get(self, firm_id: uuid.UUID) -> FirmRead:
-        firm = await self._get_or_404(firm_id)
-        return FirmRead.model_validate(firm)
+    async def get(self, firm_id: uuid.UUID) -> Firm:
+        return await self._get_or_404(firm_id)
 
-    async def list(
-        self,
-        limit: int,
-        offset: int,
-    ) -> tuple[list[FirmRead], int]:
+    async def list(self, limit: int, offset: int) -> tuple[list[Firm], int]:
         count_result = await self.session.exec(select(func.count()).select_from(Firm))
         total: int = count_result.one()
 
         result = await self.session.exec(
             select(Firm).order_by(Firm.created_at.desc()).offset(offset).limit(limit)
         )
-        firms = result.all()
-        return [FirmRead.model_validate(f) for f in firms], total
+        return list(result.all()), total
 
-    async def update(self, firm_id: uuid.UUID, data: FirmUpdate) -> FirmRead:
+    async def update(self, firm_id: uuid.UUID, changes: dict[str, Any]) -> Firm:
         firm = await self._get_or_404(firm_id)
-        updates = data.model_dump(exclude_unset=True)
-        for field, value in updates.items():
+        for field, value in changes.items():
             setattr(firm, field, value)
         self.session.add(firm)
         await self.session.commit()
         await self.session.refresh(firm)
-        return FirmRead.model_validate(firm)
+        return firm
 
     async def delete(self, firm_id: uuid.UUID) -> None:
         firm = await self._get_or_404(firm_id)
