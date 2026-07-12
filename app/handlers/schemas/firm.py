@@ -1,12 +1,25 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from enum import Enum
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.handlers.schemas.address import AddressCreate, AddressRead
 from app.models.enums import FirmStatus, FirmType
+
+
+class FirmStatusFilter(str, Enum):
+    """API-selectable statuses for GET endpoints.
+
+    Archived is intentionally omitted — it is an internal-only operational
+    value that is never returned by any GET endpoint and cannot be requested
+    via the API.
+    """
+
+    ACTIVE = "Active"
+    INACTIVE = "Inactive"
 
 
 class FirmBase(BaseModel):
@@ -23,12 +36,12 @@ class FirmBase(BaseModel):
 
 
 class FirmCreate(FirmBase):
-    status: FirmStatus = FirmStatus.ACTIVE
+    status: FirmStatusFilter = FirmStatusFilter.ACTIVE
     address: AddressCreate
 
 
 class FirmUpdate(FirmBase):
-    status: FirmStatus = FirmStatus.ACTIVE
+    status: FirmStatusFilter = FirmStatusFilter.ACTIVE
     address: AddressCreate
 
 

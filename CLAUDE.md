@@ -64,15 +64,24 @@ app/
 1. **Model** — `app/models/<domain>.py`: subclass `TimestampMixin` with `table=True`. Add `__table_args__` with `enum_check(table, col, enum_cls)` for every enum column. Import the model in `app/models/__init__.py` so `SQLModel.metadata` is populated before Alembic runs.
 2. **Enums** — add to `app/models/enums.py` as `str, Enum` subclasses. Values are English strings (not ordinals). The DB column must be `VARCHAR` + a `CheckConstraint` via `enum_check(table, col, enum_cls)` from `app/models/base.py` — never use native Postgres `ENUM` types.
 3. **Schemas** — `app/handlers/schemas/<domain>.py`: define `<Domain>Base` (shared writable fields + `Field` constraints), `<Domain>Create(Base)`, `<Domain>Update(Base)` (same shape as Create — full representation for PUT), and `<Domain>Read` (adds `id`, `status` if applicable, `created_at`, `updated_at`). Use plain Pydantic `BaseModel`, not SQLModel, for DTOs.
-4. **Service** — `app/services/<domain>.py`: `<Domain>Service(session: AsyncSession)`. All methods are `async` and work exclusively with domain models and primitives — **no imports from `handlers/`**. Signatures: `create(model) -> Model`, `get(id) -> Model`, `list(limit, offset) -> tuple[list[Model], int]`, `update(id, changes: dict[str, Any]) -> Model`, `delete(id) -> None`. List runs two queries — `select(func.count())` for the total, then `select(...).offset().limit()` for the page. Raise `HTTPException(404)` for missing records. Never commit or refresh outside the service.
-5. **Handler** — `app/handlers/<domain>.py`: `APIRouter(prefix="/<domains>", tags=["<domains>"])`. Inject the session via `Depends(get_session)` and construct the service in a private `_service()` dependency. **Handlers own all DTO ↔ domain-model conversion**: build the domain model from `<Domain>Create` before calling `service.create`; call `data.model_dump()` (full dump, no `exclude_unset`) and pass the dict to `service.update`; wrap every domain model returned by the service in `<Domain>Read.model_validate(...)` before returning. No query logic in handlers. Standard status codes: `POST` → 201, `DELETE` → 204, others → 200. **Default to PUT for updates (full replacement)** — only add PATCH/partial-update when explicitly requested.
+4. **Service** — `app/services/<domain>.py`: `<Domain>Service(session: AsyncSession)`. All methods are `async` and work exclusively with domain models and primitives — **no imports from `handlers/` and no imports from `fastapi`**. The service layer is protocol-agnostic. Signatures: `create(model) -> Model`, `get(id, status) -> Model`, `list(limit, offset, status) -> tuple[list[Model], int]`, `update(id, changes: dict[str, Any]) -> Model`, `delete(id) -> None`. List runs two queries — `select(func.count())` for the total, then `select(...).offset().limit()` for the page, both filtered by `status`. Raise domain exceptions from `app/core/exceptions.py` (e.g. `NotFoundError`) for missing records — **never** `HTTPException`. Internal helper `_get_or_raise(id)` fetches **without** a status filter and is used only by write paths (`create` re-fetch, `update`, `delete`). Never commit or refresh outside the service.
+5. **Handler** — `app/handlers/<domain>.py`: `APIRouter(prefix="/<domains>", tags=["<domains>"])`. Inject the session via `Depends(get_session)` and construct the service in a private `_service()` dependency. **Handlers own all DTO ↔ domain-model conversion**: build the domain model from `<Domain>Create` before calling `service.create`; call `data.model_dump()` (full dump, no `exclude_unset`) and pass the dict to `service.update`; wrap every domain model returned by the service in `<Domain>Read.model_validate(...)` before returning. No query logic in handlers, and **no try/except for domain errors** — the global exception handler in `app/main.py` translates them to HTTP status codes. Standard status codes: `POST` → 201, `DELETE` → 204, others → 200. **Default to PUT for updates (full replacement)** — only add PATCH/partial-update when explicitly requested.
 6. **Register** — include the new router in `app/handlers/__init__.py`.
 7. **Migration** — run `make migrate-new` to autogenerate; review the generated file to confirm the table, columns, and check constraints are correct before applying.
+
+#### Status filtering
+
+For domains with a status column, statuses divide into **API-selectable** and **internal-only**:
+
+- Define `<Domain>StatusFilter(str, Enum)` in `app/handlers/schemas/<domain>.py` containing only the statuses a client may request (e.g. `Active`, `Inactive`). Internal-only statuses such as `Archived` are **never** included — clients cannot request or receive them.
+- All GET endpoints (by-id and list) accept `?status` typed as `<Domain>StatusFilter`, **defaulting to `Active`**. The handler converts it to the domain enum (`<Domain>Status(status_filter.value)`) before passing to the service.
+- The service `get` and `list` methods filter by the supplied status. A by-id lookup that doesn't match the requested status raises `NotFoundError` (→ 404).
+- **Write operations** (`update`, `delete`) and the internal `_get_or_raise` helper operate **by id only, without a status filter**, so internal tooling can act on any record regardless of status.
 
 #### Validation
 
 - **Format/type validation** (email format, length limits, non-negative AUM) — Pydantic `Field` constraints and `EmailStr` on the schema DTOs in `handlers/schemas/`. All writable schemas set `str_strip_whitespace=True` via `ConfigDict`.
-- **Business rules** requiring DB state (e.g. cross-field or cross-record checks) — raise `HTTPException` in the service layer.
+- **Business rules** requiring DB state (e.g. cross-field or cross-record checks) — raise domain exceptions from `app/core/exceptions.py` in the service layer.
 - **DB check constraints** are the last-resort safety net (e.g. `ck_firm_firm_type`, `ck_firm_status`), not a substitute for schema validation.
 
 #### Embedded value objects
@@ -88,6 +97,7 @@ Some domains own a child record that has no endpoints of its own (e.g. `Address`
 
 #### Other invariants
 
+- **Domain exceptions** live in `app/core/exceptions.py` and subclass `DomainError`. HTTP translation is centralized in `app/main.py` exception handlers (`NotFoundError → 404`, etc.), keeping all services free of `fastapi` imports.
 - **`updated_at`** is set exclusively by SQLAlchemy `onupdate=func.now()`. Never assign it in application code.
 - **Pagination** — all list endpoints accept `?limit` (1–100, default 20) and `?offset` (default 0) via `PaginationParams` and return a `Page[T]` envelope: `{ items, total, limit, offset }`.
 - **Async everywhere** — all DB calls use `await`. Never use synchronous SQLAlchemy sessions or engine operations.

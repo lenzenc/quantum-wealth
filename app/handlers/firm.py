@@ -1,12 +1,13 @@
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.database import get_session
-from app.handlers.schemas.firm import FirmCreate, FirmRead, FirmUpdate
+from app.handlers.schemas.firm import FirmCreate, FirmRead, FirmStatusFilter, FirmUpdate
 from app.handlers.schemas.pagination import Page, PaginationParams
 from app.models.address import Address
+from app.models.enums import FirmStatus
 from app.models.firm import Firm
 from app.services.firm import FirmService
 
@@ -31,9 +32,19 @@ async def create_firm(
 @router.get("", response_model=Page[FirmRead])
 async def list_firms(
     pagination: PaginationParams = Depends(),
+    status_filter: FirmStatusFilter = Query(
+        default=FirmStatusFilter.ACTIVE,
+        alias="status",
+        description="Filter by operational status. Defaults to Active.",
+    ),
     service: FirmService = Depends(_service),
 ) -> Page[FirmRead]:
-    firms, total = await service.list(limit=pagination.limit, offset=pagination.offset)
+    domain_status = FirmStatus(status_filter.value)
+    firms, total = await service.list(
+        limit=pagination.limit,
+        offset=pagination.offset,
+        status=domain_status,
+    )
     return Page(
         items=[FirmRead.model_validate(f) for f in firms],
         total=total,
@@ -45,9 +56,15 @@ async def list_firms(
 @router.get("/{firm_id}", response_model=FirmRead)
 async def get_firm(
     firm_id: uuid.UUID,
+    status_filter: FirmStatusFilter = Query(
+        default=FirmStatusFilter.ACTIVE,
+        alias="status",
+        description="Filter by operational status. Defaults to Active.",
+    ),
     service: FirmService = Depends(_service),
 ) -> FirmRead:
-    return FirmRead.model_validate(await service.get(firm_id))
+    domain_status = FirmStatus(status_filter.value)
+    return FirmRead.model_validate(await service.get(firm_id, domain_status))
 
 
 @router.put("/{firm_id}", response_model=FirmRead)

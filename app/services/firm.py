@@ -1,10 +1,11 @@
 import uuid
 from typing import Any, Optional
 
-from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.core.exceptions import NotFoundError
+from app.models.enums import FirmStatus
 from app.models.firm import Firm
 
 
@@ -16,22 +17,36 @@ class FirmService:
         self.session.add(firm)
         await self.session.commit()
         # Re-fetch so the selectin-loaded address is present on the returned instance.
-        return await self._get_or_404(firm.id)
+        return await self._get_or_raise(firm.id)
 
-    async def get(self, firm_id: uuid.UUID) -> Firm:
-        return await self._get_or_404(firm_id)
+    async def get(self, firm_id: uuid.UUID, status: FirmStatus) -> Firm:
+        result = await self.session.exec(
+            select(Firm).where(Firm.id == firm_id, Firm.status == status)
+        )
+        firm: Optional[Firm] = result.one_or_none()
+        if firm is None:
+            raise NotFoundError(f"Firm {firm_id} not found")
+        return firm
 
-    async def list(self, limit: int, offset: int) -> tuple[list[Firm], int]:
-        count_result = await self.session.exec(select(func.count()).select_from(Firm))
+    async def list(
+        self, limit: int, offset: int, status: FirmStatus
+    ) -> tuple[list[Firm], int]:
+        count_result = await self.session.exec(
+            select(func.count()).select_from(Firm).where(Firm.status == status)
+        )
         total: int = count_result.one()
 
         result = await self.session.exec(
-            select(Firm).order_by(Firm.created_at.desc()).offset(offset).limit(limit)
+            select(Firm)
+            .where(Firm.status == status)
+            .order_by(Firm.created_at.desc())
+            .offset(offset)
+            .limit(limit)
         )
         return list(result.all()), total
 
     async def update(self, firm_id: uuid.UUID, changes: dict[str, Any]) -> Firm:
-        firm = await self._get_or_404(firm_id)
+        firm = await self._get_or_raise(firm_id)
 
         # Split the nested address dict from the flat firm columns.
         address_changes: dict[str, Any] = changes.pop("address", {})
@@ -45,19 +60,21 @@ class FirmService:
         self.session.add(firm)
         await self.session.commit()
         # Re-fetch to get a freshly selectin-loaded address.
-        return await self._get_or_404(firm_id)
+        return await self._get_or_raise(firm_id)
 
     async def delete(self, firm_id: uuid.UUID) -> None:
-        firm = await self._get_or_404(firm_id)
+        firm = await self._get_or_raise(firm_id)
         await self.session.delete(firm)
         await self.session.commit()
 
-    async def _get_or_404(self, firm_id: uuid.UUID) -> Firm:
+    async def _get_or_raise(self, firm_id: uuid.UUID) -> Firm:
+        """Internal fetch by id only — no status filter.
+
+        Used by create (re-fetch), update, and delete so that write operations
+        work on any status, including Archived.
+        """
         result = await self.session.exec(select(Firm).where(Firm.id == firm_id))
         firm: Optional[Firm] = result.one_or_none()
         if firm is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Firm {firm_id} not found",
-            )
+            raise NotFoundError(f"Firm {firm_id} not found")
         return firm
